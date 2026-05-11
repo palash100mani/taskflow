@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<meta name="theme-color" content="#1a1d21" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="TaskFlow" />
+<title>TaskFlow</title>
+<link rel="manifest" href="data:application/json;base64,ewogICJuYW1lIjogIlRhc2tGbG93IiwKICAic2hvcnRfbmFtZSI6ICJUYXNrRmxvdyIsCiAgInN0YXJ0X3VybCI6ICIuIiwKICAiZGlzcGxheSI6ICJzdGFuZGFsb25lIiwKICAiYmFja2dyb3VuZF9jb2xvciI6ICIjMWExZDIxIiwKICAidGhlbWVfY29sb3IiOiAiIzFhMWQyMSIsCiAgImljb25zIjogW10KfQ==" />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body,#root{height:100%;width:100%;overflow:hidden}
+body{font-family:'Inter',system-ui,-apple-system,sans-serif;-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
+input,select,textarea,button{font-family:'Inter',system-ui,sans-serif;-webkit-appearance:none}
+::-webkit-scrollbar{height:4px;width:4px}
+::-webkit-scrollbar-thumb{background:#33383f;border-radius:4px}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(239,68,68,.4)}70%{box-shadow:0 0 0 12px rgba(239,68,68,0)}100%{box-shadow:0 0 0 0 rgba(239,68,68,0)}}
+@keyframes fadeIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const {useState,useEffect,useCallback,useRef,useMemo}=React;
+
+const STORAGE_KEY="taskflow-v3";
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).substr(2,6);
+
+// localStorage helpers
+const store={
+  get(k){try{const v=localStorage.getItem(k);return v?JSON.parse(v):null}catch{return null}},
+  set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){console.error(e)}},
+};
+
+const THEMES={
+  dark:{
+    bg:"#1a1d21",bgCard:"#22262b",bgHover:"#2a2e34",bgInput:"#2a2e34",
+    bgNav:"#1a1d21",bgModal:"#22262b",bgOverlay:"rgba(0,0,0,.6)",
+    border:"#33383f",borderLight:"#2a2e34",
+    text:"#e2e4e9",textSec:"#8b8e94",textMut:"#5c5f66",
+    accent:"#7b68ee",
+  },
+  light:{
+    bg:"#f3f4f6",bgCard:"#ffffff",bgHover:"#f9fafb",bgInput:"#f3f4f6",
+    bgNav:"#ffffff",bgModal:"#ffffff",bgOverlay:"rgba(0,0,0,.4)",
+    border:"#e5e7eb",borderLight:"#f3f4f6",
+    text:"#111827",textSec:"#6b7280",textMut:"#9ca3af",
+    accent:"#7b68ee",
+  }
+};
+
+const DEF_STATUSES=[{id:"s1",name:"To Do",color:"#6b7280"},{id:"s2",name:"In Progress",color:"#3b82f6"},{id:"s3",name:"Review",color:"#f59e0b"},{id:"s4",name:"Done",color:"#22c55e"}];
+const DEF_PRIORITIES=[{id:"p1",name:"Urgent",color:"#ef4444",order:0},{id:"p2",name:"High",color:"#f97316",order:1},{id:"p3",name:"Normal",color:"#6b7280",order:2},{id:"p4",name:"Low",color:"#22c55e",order:3}];
+const WS_COLORS=["#7b68ee","#ec4899","#14b8a6","#f59e0b","#8b5cf6","#ef4444","#06b6d4","#84cc16"];
+
+function buildDefault(){
+  return{
+    workspaces:[
+      {id:"ws1",name:"Professional",color:"#7b68ee",icon:"💼",members:[{id:"m0",name:"Self"}],statuses:JSON.parse(JSON.stringify(DEF_STATUSES)),priorities:JSON.parse(JSON.stringify(DEF_PRIORITIES)),spaces:[{id:"sp1",name:"General",lists:[{id:"l1",name:"Tasks",groups:[{id:"g1",name:"Default"}]}]}]},
+      {id:"ws2",name:"Personal",color:"#14b8a6",icon:"🏠",members:[{id:"m0",name:"Self"}],statuses:JSON.parse(JSON.stringify(DEF_STATUSES)),priorities:JSON.parse(JSON.stringify(DEF_PRIORITIES)),spaces:[{id:"sp2",name:"Life",lists:[{id:"l2",name:"To Do",groups:[{id:"g2",name:"Default"}]}]}]}
+    ],
+    tasks:[],
+    theme:"dark",
+  };
+}
+
+function fmtDate(d){return d.toISOString().split("T")[0]}
+function dispDate(ds){
+  if(!ds)return"";const d=new Date(ds+"T00:00:00"),t=new Date();t.setHours(0,0,0,0);
+  const diff=Math.round((d-t)/864e5);
+  if(diff===0)return"Today";if(diff===1)return"Tomorrow";if(diff===-1)return"Yesterday";
+  if(diff>1&&diff<=6)return d.toLocaleDateString("en-IN",{weekday:"short"});
+  return d.toLocaleDateString("en-IN",{day:"numeric",month:"short"});
+}
+function overdue(ds){if(!ds)return false;const t=new Date();t.setHours(0,0,0,0);return new Date(ds+"T00:00:00")<t}
+
+function parseVoice(text,members,priorities){
+  let t=text,dueDate="",priority="p3",assignees=[];
+  const pm={};priorities.forEach(p=>{pm[p.name.toLowerCase()]=p.id});
+  for(const[k,v]of Object.entries(pm)){const rx=new RegExp(`\\b${k}\\b`,"i");if(rx.test(t)){priority=v;t=t.replace(rx,"");break}}
+  const now=new Date();
+  const dp=[[/\b(today)\b/i,()=>fmtDate(new Date())],[/\b(day after tomorrow|parso)\b/i,()=>{const d=new Date();d.setDate(d.getDate()+2);return fmtDate(d)}],[/\b(tomorrow|kal)\b/i,()=>{const d=new Date();d.setDate(d.getDate()+1);return fmtDate(d)}],[/\b(next week)\b/i,()=>{const d=new Date();d.setDate(d.getDate()+7);return fmtDate(d)}],[/\bin (\d+) days?\b/i,m=>{const d=new Date();d.setDate(d.getDate()+parseInt(m[1]));return fmtDate(d)}],[/\b(?:by|on|this)\s+(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i,m=>{const days=["sunday","monday","tuesday","wednesday","thursday","friday","saturday"];let diff=days.indexOf(m[1].toLowerCase())-now.getDay();if(diff<=0)diff+=7;const d=new Date();d.setDate(d.getDate()+diff);return fmtDate(d)}],[/\b(?:by|before|till)\s+(\d{1,2})(?:st|nd|rd|th)?\s*(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*/i,m=>{const mo={jan:0,feb:1,mar:2,apr:3,may:4,jun:5,jul:6,aug:7,sep:8,oct:9,nov:10,dec:11};const d=new Date(now.getFullYear(),mo[m[2].toLowerCase().substring(0,3)],parseInt(m[1]));if(d<now)d.setFullYear(d.getFullYear()+1);return fmtDate(d)}],[/\b(\d{1,2})[\/\-](\d{1,2})(?:[\/\-](\d{2,4}))?\b/,m=>{const day=parseInt(m[1]),mon=parseInt(m[2])-1;const yr=m[3]?(m[3].length===2?2000+parseInt(m[3]):parseInt(m[3])):now.getFullYear();return fmtDate(new Date(yr,mon,day))}]];
+  for(const[rx,fn]of dp){const m=t.match(rx);if(m){dueDate=fn(m);t=t.replace(rx,"");break}}
+  const ar=/\b(?:assign(?:ed)?\s+to|give\s+to|tell|ask|for|delegate\s+to)\s+(\w+)\b/i;const am=t.match(ar);
+  if(am){const n=am[1].toLowerCase();const f=members.find(m=>m.name.toLowerCase().startsWith(n));if(f){assignees.push(f.id);t=t.replace(ar,"")}}
+  if(!assignees.length){for(const mb of members){if(mb.name==="Self")continue;if(new RegExp(`\\b${mb.name}\\b`,"i").test(t)){assignees.push(mb.id);break}}}
+  if(/\b(i need to|i have to|i must|i should|remind me|myself)\b/i.test(t)){const s=members.find(m=>m.name==="Self");if(s)assignees=[s.id];t=t.replace(/\b(i need to|i have to|i must|i should|remind me|myself)\b/gi,"")}
+  if(!assignees.length){const s=members.find(m=>m.name==="Self");if(s)assignees=[s.id]}
+  t=t.replace(/\b(assign|assign to|give to|delegate to|by|before|remind me to|please|can you)\b/gi,"").replace(/\s+/g," ").trim();
+  if(t)t=t.charAt(0).toUpperCase()+t.slice(1);
+  return{title:t||text,dueDate,priority,assignees};
+}
+
+function TaskFlow(){
+  const[data,setData]=useState(()=>store.get(STORAGE_KEY)||buildDefault());
+  const[wsId,setWsId]=useState(()=>{const d=store.get(STORAGE_KEY);return d?.workspaces[0]?.id||"ws1"});
+  const[nav,setNav]=useState({page:"home",spaceId:null,listId:null,taskId:null});
+  const[viewMode,setViewMode]=useState("list");
+  const[showWsP,setShowWsP]=useState(false);
+  const[modal,setModal]=useState(null);
+  const[toast,setToast]=useState("");
+  const[listening,setListening]=useState(false);
+  const[vText,setVText]=useState("");
+  const[parsed,setParsed]=useState(null);
+  const[inMode,setInMode]=useState("voice");
+  const[txtIn,setTxtIn]=useState("");
+  const[target,setTarget]=useState({spaceId:"",listId:"",groupId:""});
+  const[collapsed,setCollapsed]=useState({});
+  const[fStatus,setFStatus]=useState("active");
+  const[fAssign,setFAssign]=useState("all");
+  const[sTab,setSTab]=useState("members");
+  const recRef=useRef(null);
+
+  useEffect(()=>{store.set(STORAGE_KEY,data)},[data]);
+
+  const flash=(m)=>{setToast(m);setTimeout(()=>setToast(""),2e3)};
+  const ws=data.workspaces.find(w=>w.id===wsId);
+  const T=THEMES[data.theme||"dark"];
+  const uWs=(fn)=>setData(p=>({...p,workspaces:p.workspaces.map(w=>w.id===wsId?fn({...w}):w)}));
+  const gSp=(sid)=>ws?.spaces.find(s=>s.id===sid);
+  const gLi=(sid,lid)=>gSp(sid)?.lists.find(l=>l.id===lid);
+  const wT=useMemo(()=>data.tasks.filter(t=>t.wsId===wsId),[data.tasks,wsId]);
+  const lT=(lid)=>wT.filter(t=>t.listId===lid);
+  const dIds=ws?.statuses.filter(s=>s.name.toLowerCase().includes("done")).map(s=>s.id)||[];
+  const gSt=(sid)=>ws?.statuses.find(s=>s.id===sid);
+  const gPr=(pid)=>ws?.priorities.find(p=>p.id===pid);
+  const gM=(mid)=>ws?.members.find(m=>m.id===mid);
+
+  const startListen=useCallback(()=>{
+    const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+    if(!SR){flash("Voice not supported in this browser");return}
+    const r=new SR();r.continuous=false;r.interimResults=true;r.lang="en-IN";
+    r.onresult=(e)=>{let tr="";for(let i=0;i<e.results.length;i++)tr+=e.results[i][0].transcript;setVText(tr);if(e.results[0].isFinal){setParsed(parseVoice(tr,ws?.members||[],ws?.priorities||[]));setListening(false)}};
+    r.onerror=(e)=>{setListening(false);flash("Mic error: "+e.error)};r.onend=()=>setListening(false);
+    recRef.current=r;r.start();setListening(true);setVText("");setParsed(null);
+  },[ws]);
+
+  const addTask=()=>{
+    if(!parsed||!target.listId){flash("Select a list");return}
+    const task={id:uid(),wsId,spaceId:target.spaceId,listId:target.listId,groupId:target.groupId||"",title:parsed.title,assignees:parsed.assignees,priority:parsed.priority,status:ws.statuses[0]?.id||"",startDate:"",dueDate:parsed.dueDate,notes:"",createdAt:new Date().toISOString()};
+    setData(p=>({...p,tasks:[task,...p.tasks]}));setParsed(null);setVText("");setTxtIn("");
+    setNav({page:"list",spaceId:target.spaceId,listId:target.listId});flash("Task added!");
+  };
+  const uTask=(tid,u)=>setData(p=>({...p,tasks:p.tasks.map(t=>t.id===tid?{...t,...u}:t)}));
+  const dTask=(tid)=>{setData(p=>({...p,tasks:p.tasks.filter(t=>t.id!==tid)}));setNav(p=>({...p,page:"list",taskId:null}));flash("Deleted")};
+
+  if(!ws)return null;
+
+  // Style generator
+  const mk=(overrides={})=>({fontFamily:"'Inter',system-ui,sans-serif",fontSize:13,color:T.text,...overrides});
+
+  // Components
+  const Inp=({style:st,...props})=><input style={{width:"100%",padding:"8px 10px",borderRadius:6,border:`1px solid ${T.border}`,fontSize:13,outline:"none",background:T.bgInput,color:T.text,...st}} {...props} />;
+  const Sel=({style:st,...props})=><select style={{width:"100%",padding:"8px 10px",borderRadius:6,border:`1px solid ${T.border}`,fontSize:13,outline:"none",background:T.bgInput,color:T.text,...st}} {...props} />;
+  const Btn=({variant="primary",style:st,...props})=><button style={{padding:"10px",borderRadius:6,border:"none",background:variant==="danger"?"#ef4444":variant==="ghost"?"transparent":T.accent,color:variant==="ghost"?T.textSec:"#fff",fontSize:13,fontWeight:600,cursor:"pointer",width:"100%",...st}} {...props} />;
+  const Lbl=({children})=><label style={{fontSize:10,fontWeight:600,color:T.textMut,textTransform:"uppercase",letterSpacing:"0.06em",display:"block",marginBottom:4}}>{children}</label>;
+  const Tag=({color,children,style:st})=><span style={{color:"#fff",fontSize:10,fontWeight:500,padding:"2px 8px",borderRadius:4,background:color,...st}}>{children}</span>;
+
+  // Task row
+  const TaskRow=({task})=>{
+    const st=gSt(task.status),pr=gPr(task.priority);
+    const od=overdue(task.dueDate)&&!dIds.includes(task.status);
+    const done=dIds.includes(task.status);
+    return(
+      <div style={{display:"flex",alignItems:"center",gap:8,padding:"9px 10px",background:T.bgCard,borderRadius:6,marginBottom:3,cursor:"pointer",border:`1px solid ${T.borderLight}`,opacity:done?.5:1,animation:"fadeIn .2s"}} onClick={()=>setNav({...nav,page:"detail",taskId:task.id})}>
+        <div style={{width:18,height:18,borderRadius:4,background:st?.color||"#6b7280",flexShrink:0,display:"flex",alignItems:"center",justifyContent:"center",fontSize:10,color:"#fff",fontWeight:700,cursor:"pointer"}} onClick={e=>{e.stopPropagation();const idx=ws.statuses.findIndex(x=>x.id===task.status);uTask(task.id,{status:ws.statuses[(idx+1)%ws.statuses.length].id})}}>{done?"✓":""}</div>
+        <div style={{flex:1,minWidth:0}}>
+          <p style={{fontSize:13,fontWeight:500,margin:0,lineHeight:1.4,color:T.text,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",textDecoration:done?"line-through":"none"}}>{task.title}</p>
+          <div style={{display:"flex",gap:5,marginTop:3,flexWrap:"wrap",alignItems:"center"}}>
+            {task.assignees.map(aid=>{const m=gM(aid);return m?<span key={aid} style={{width:18,height:18,borderRadius:4,background:"rgba(123,104,238,0.2)",color:T.accent,display:"inline-flex",alignItems:"center",justifyContent:"center",fontSize:9,fontWeight:700}}>{m.name[0]}</span>:null})}
+            {task.dueDate&&<span style={{fontSize:10,color:od?"#ef4444":T.textMut,fontWeight:od?600:400}}>📅 {dispDate(task.dueDate)}</span>}
+          </div>
+        </div>
+        <span style={{color:"#fff",fontSize:9,fontWeight:600,padding:"2px 6px",borderRadius:3,background:pr?.color||"#6b7280",flexShrink:0}}>{pr?.name?.[0]||""}</span>
+      </div>
+    );
+  };
+
+  // Board
+  const Board=({tasks})=>(
+    <div style={{display:"flex",gap:8,overflowX:"auto",paddingBottom:10}}>
+      {ws.statuses.map(status=>{
+        const sts=tasks.filter(t=>t.status===status.id);
+        return(
+          <div key={status.id} style={{minWidth:180,flex:"0 0 180px",background:T.bgCard,borderRadius:8,overflow:"hidden",border:`1px solid ${T.border}`}}>
+            <div style={{padding:"8px 10px",borderTop:`3px solid ${status.color}`,display:"flex",alignItems:"center",gap:6,background:T.bgHover}}>
+              <span style={{width:7,height:7,borderRadius:"50%",background:status.color}}></span>
+              <span style={{fontSize:11,fontWeight:600,flex:1,color:T.text}}>{status.name}</span>
+              <span style={{fontSize:10,color:T.textMut}}>{sts.length}</span>
+            </div>
+            <div style={{padding:6,display:"flex",flexDirection:"column",gap:4}}>
+              {sts.map(task=>{
+                const pr=gPr(task.priority);const od=overdue(task.dueDate)&&!dIds.includes(task.status);
+                return(
+                  <div key={task.id} style={{padding:"8px 10px",background:T.bgHover,borderRadius:6,cursor:"pointer",border:`1px solid ${T.borderLight}`}} onClick={()=>setNav({...nav,page:"detail",taskId:task.id})}>
+                    <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:5}}>
+                      <Tag color={pr?.color||"#6b7280"}>{pr?.name||""}</Tag>
+                      {task.dueDate&&<span style={{fontSize:10,color:od?"#ef4444":T.textMut}}>{dispDate(task.dueDate)}</span>}
+                    </div>
+                    <p style={{fontSize:12,fontWeight:500,margin:0,lineHeight:1.3,color:T.text}}>{task.title}</p>
+                    <div style={{display:"flex",gap:3,marginTop:5}}>
+                      {task.assignees.map(aid=>{const m=gM(aid);return m?<span key={aid} style={{width:16,height:16,borderRadius:3,background:"rgba(123,104,238,0.2)",color:T.accent,display:"inline-flex",alignItems:"center",justifyContent:"center",fontSize:8,fontWeight:700}}>{m.name[0]}</span>:null})}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+
+  // Pages
+  const Home=()=>(
+    <div style={{padding:"12px 16px"}}>
+      <h2 style={{margin:"0 0 12px",fontSize:16,fontWeight:600,color:T.text}}>Spaces</h2>
+      {ws.spaces.map(space=>{
+        const act=wT.filter(t=>t.spaceId===space.id&&!dIds.includes(t.status)).length;
+        return(
+          <div key={space.id} style={{background:T.bgCard,borderRadius:8,marginBottom:8,overflow:"hidden",border:`1px solid ${T.border}`,animation:"fadeIn .2s"}}>
+            <div style={{display:"flex",alignItems:"center",gap:8,padding:"11px 14px",borderBottom:`1px solid ${T.borderLight}`}}>
+              <span style={{fontSize:14,opacity:.7}}>📁</span>
+              <span style={{fontSize:13,fontWeight:600,flex:1,color:T.text}}>{space.name}</span>
+              <span style={{background:T.bgInput,color:T.textSec,padding:"2px 7px",borderRadius:4,fontSize:10,fontWeight:600}}>{act}</span>
+              <button style={{border:"none",background:"transparent",color:T.textMut,cursor:"pointer",fontSize:12,padding:"2px 4px"}} onClick={()=>setModal({type:"editSpace",space})}>✎</button>
+            </div>
+            {space.lists.map(list=>{
+              const ct=lT(list.id).filter(t=>!dIds.includes(t.status)).length;
+              return(
+                <div key={list.id} style={{display:"flex",alignItems:"center",gap:8,padding:"9px 14px 9px 34px",cursor:"pointer",borderBottom:`1px solid ${T.borderLight}`}} onClick={()=>setNav({page:"list",spaceId:space.id,listId:list.id})}>
+                  <span style={{fontSize:12,color:T.textMut}}>☰</span>
+                  <span style={{fontSize:12,fontWeight:500,flex:1,color:T.textSec}}>{list.name}</span>
+                  <span style={{fontSize:10,color:T.textMut,fontWeight:600}}>{ct}</span>
+                  <span style={{color:T.textMut,fontSize:12}}>›</span>
+                </div>
+              );
+            })}
+            <button style={{padding:"8px 14px 8px 34px",fontSize:11,color:T.accent,fontWeight:500,border:"none",background:"transparent",cursor:"pointer",width:"100%",textAlign:"left"}} onClick={()=>setModal({type:"addList",spaceId:space.id})}>+ Add List</button>
+          </div>
+        );
+      })}
+      <button style={{padding:"10px",fontSize:12,color:T.accent,fontWeight:500,border:`1px dashed ${T.border}`,background:"transparent",cursor:"pointer",width:"100%",borderRadius:8,textAlign:"center"}} onClick={()=>setModal({type:"addSpace"})}>+ Add Space</button>
+    </div>
+  );
+
+  const ListView=()=>{
+    const space=gSp(nav.spaceId),list=gLi(nav.spaceId,nav.listId);
+    if(!space||!list)return<p style={{padding:20,color:T.textMut}}>Not found</p>;
+    let tasks=lT(list.id);
+    if(fStatus==="active")tasks=tasks.filter(t=>!dIds.includes(t.status));
+    else if(fStatus==="done")tasks=tasks.filter(t=>dIds.includes(t.status));
+    if(fAssign!=="all")tasks=tasks.filter(t=>t.assignees.includes(fAssign));
+    return(
+      <div style={{padding:"12px 16px"}}>
+        <div style={{display:"flex",alignItems:"center",gap:5,marginBottom:12}}>
+          <span style={{fontSize:12,color:T.accent,cursor:"pointer",fontWeight:500}} onClick={()=>setNav({page:"home"})}>{space.name}</span>
+          <span style={{fontSize:11,color:T.textMut}}>›</span>
+          <span style={{fontSize:12,fontWeight:600,color:T.text}}>{list.name}</span>
+        </div>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
+          <div style={{display:"flex",gap:1,background:T.bgInput,borderRadius:6,padding:2}}>
+            {["list","board"].map(v=><button key={v} style={{padding:"5px 12px",borderRadius:5,border:"none",background:viewMode===v?T.bgCard:"transparent",fontSize:11,cursor:"pointer",fontWeight:500,color:viewMode===v?T.text:T.textSec,boxShadow:viewMode===v?"0 1px 2px rgba(0,0,0,.15)":"none"}} onClick={()=>setViewMode(v)}>{v==="list"?"☰ List":"▦ Board"}</button>)}
+          </div>
+          <button style={{fontSize:12,fontWeight:600,background:T.accent,color:"#fff",border:"none",borderRadius:6,padding:"6px 14px",cursor:"pointer"}} onClick={()=>{setTarget({spaceId:nav.spaceId,listId:nav.listId,groupId:list.groups[0]?.id||""});setNav({...nav,page:"add"})}}>+ Task</button>
+        </div>
+        <div style={{display:"flex",gap:4,marginBottom:10,flexWrap:"wrap",alignItems:"center"}}>
+          {["active","done","all"].map(f=><button key={f} style={{padding:"4px 10px",borderRadius:5,border:`1px solid ${fStatus===f?T.accent:T.border}`,background:fStatus===f?T.accent:"transparent",fontSize:11,cursor:"pointer",fontWeight:500,color:fStatus===f?"#fff":T.textSec}} onClick={()=>setFStatus(f)}>{f==="active"?"Active":f==="done"?"Done":"All"}</button>)}
+          <Sel style={{width:"auto",padding:"4px 8px",fontSize:11}} value={fAssign} onChange={e=>setFAssign(e.target.value)}>
+            <option value="all">Everyone</option>
+            {ws.members.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}
+          </Sel>
+        </div>
+        {viewMode==="board"?<Board tasks={tasks} />:(
+          <>
+            {list.groups.map(group=>{
+              const gt=tasks.filter(t=>(t.groupId||list.groups[0]?.id)===group.id);
+              const col=collapsed[group.id];
+              return(
+                <div key={group.id} style={{marginBottom:6}}>
+                  <div style={{display:"flex",alignItems:"center",gap:6,padding:"8px 0",cursor:"pointer"}} onClick={()=>setCollapsed(p=>({...p,[group.id]:!p[group.id]}))}>
+                    <span style={{fontSize:10,color:T.textMut}}>{col?"▸":"▾"}</span>
+                    <span style={{fontSize:11,fontWeight:600,color:T.textSec,flex:1,textTransform:"uppercase",letterSpacing:"0.06em"}}>{group.name}</span>
+                    <span style={{fontSize:10,color:T.textMut,fontWeight:600}}>{gt.length}</span>
+                    <button style={{border:"none",background:"transparent",color:T.textMut,cursor:"pointer",fontSize:12,padding:"2px 4px"}} onClick={e=>{e.stopPropagation();setModal({type:"editGroup",spaceId:nav.spaceId,listId:nav.listId,group})}}>✎</button>
+                  </div>
+                  {!col&&gt.map(task=><TaskRow key={task.id} task={task} />)}
+                  {!col&&<button style={{padding:"6px 8px",fontSize:11,color:T.textMut,border:"none",background:"transparent",cursor:"pointer",width:"100%",textAlign:"left"}} onClick={()=>{setTarget({spaceId:nav.spaceId,listId:nav.listId,groupId:group.id});setNav({...nav,page:"add"})}}>+ Add Task</button>}
+                </div>
+              );
+            })}
+            <button style={{padding:"7px",fontSize:11,color:T.accent,fontWeight:500,border:`1px dashed ${T.border}`,background:"transparent",cursor:"pointer",width:"100%",borderRadius:6,textAlign:"center",marginTop:6}} onClick={()=>setModal({type:"addGroup",spaceId:nav.spaceId,listId:nav.listId})}>+ Add Group</button>
+          </>
+        )}
+      </div>
+    );
+  };
+
+  const AddTask=()=>(
+    <div style={{padding:"12px 16px"}}>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:12}}>
+        <button style={{border:"none",background:"transparent",fontSize:13,cursor:"pointer",color:T.accent,fontWeight:500,padding:0}} onClick={()=>{setNav(p=>({...p,page:"list"}));setParsed(null);setVText("");setTxtIn("")}}>← Back</button>
+        <div style={{display:"flex",gap:1,background:T.bgInput,borderRadius:6,padding:2}}>
+          {["voice","text"].map(m=><button key={m} style={{padding:"5px 12px",borderRadius:5,border:"none",background:inMode===m?T.bgCard:"transparent",fontSize:11,cursor:"pointer",fontWeight:500,color:inMode===m?T.text:T.textSec}} onClick={()=>setInMode(m)}>{m==="voice"?"🎙 Voice":"⌨ Type"}</button>)}
+        </div>
+      </div>
+      <div style={{display:"flex",gap:6,marginBottom:12,flexWrap:"wrap"}}>
+        <Sel style={{flex:1,minWidth:70,fontSize:11,padding:"7px 8px"}} value={target.spaceId} onChange={e=>{const sid=e.target.value,sp=ws.spaces.find(x=>x.id===sid);setTarget({spaceId:sid,listId:sp?.lists[0]?.id||"",groupId:sp?.lists[0]?.groups[0]?.id||""})}}>{ws.spaces.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</Sel>
+        <Sel style={{flex:1,minWidth:70,fontSize:11,padding:"7px 8px"}} value={target.listId} onChange={e=>{const lid=e.target.value,li=gSp(target.spaceId)?.lists.find(x=>x.id===lid);setTarget({...target,listId:lid,groupId:li?.groups[0]?.id||""})}}>{gSp(target.spaceId)?.lists.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</Sel>
+        <Sel style={{flex:1,minWidth:70,fontSize:11,padding:"7px 8px"}} value={target.groupId} onChange={e=>setTarget({...target,groupId:e.target.value})}>{gLi(target.spaceId,target.listId)?.groups.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</Sel>
+      </div>
+      {inMode==="voice"?(
+        <div style={{display:"flex",flexDirection:"column",alignItems:"center",padding:"24px 0"}}>
+          <button style={{width:88,height:88,borderRadius:"50%",border:`2px solid ${listening?"#ef4444":T.border}`,background:listening?"rgba(239,68,68,0.1)":T.bgCard,cursor:"pointer",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",animation:listening?"pulse 1.5s infinite":"none"}} onClick={listening?()=>{recRef.current?.stop();setListening(false)}:startListen}>
+            <span style={{fontSize:28}}>{listening?"⏹":"🎙"}</span>
+            <span style={{fontSize:10,marginTop:4,color:T.textMut}}>{listening?"Listening...":"Tap to speak"}</span>
+          </button>
+          {vText&&<div style={{marginTop:12,padding:"10px 14px",background:T.bgCard,borderRadius:8,width:"100%",border:`1px solid ${T.border}`,fontSize:12,color:T.textSec}}><span style={{fontSize:9,fontWeight:600,color:T.textMut,textTransform:"uppercase",letterSpacing:".05em"}}>Heard: </span>"{vText}"</div>}
+        </div>
+      ):(
+        <div>
+          <textarea style={{width:"100%",padding:"10px 12px",borderRadius:6,border:`1px solid ${T.border}`,fontSize:13,outline:"none",background:T.bgInput,color:T.text,resize:"none",lineHeight:1.5}} value={txtIn} onChange={e=>setTxtIn(e.target.value)} placeholder='e.g. "Send MIS to Palash by Friday, high"' rows={3} autoFocus />
+          <Btn style={{marginTop:8}} onClick={()=>{if(txtIn.trim()){setParsed(parseVoice(txtIn,ws.members,ws.priorities));setVText(txtIn)}}}>Parse →</Btn>
+        </div>
+      )}
+      {parsed&&(
+        <div style={{marginTop:14,padding:14,background:T.bgCard,borderRadius:8,border:`1px solid ${T.border}`,animation:"fadeIn .2s"}}>
+          <div style={{marginBottom:10}}><Lbl>Task</Lbl><Inp value={parsed.title} onChange={e=>setParsed({...parsed,title:e.target.value})} /></div>
+          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
+            <div style={{marginBottom:10}}><Lbl>Due Date</Lbl><Inp type="date" value={parsed.dueDate} onChange={e=>setParsed({...parsed,dueDate:e.target.value})} /></div>
+            <div style={{marginBottom:10}}><Lbl>Priority</Lbl><Sel value={parsed.priority} onChange={e=>setParsed({...parsed,priority:e.target.value})}>{ws.priorities.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</Sel></div>
+          </div>
+          <div style={{marginBottom:10}}><Lbl>Assign To</Lbl>
+            <div style={{display:"flex",gap:10,flexWrap:"wrap"}}>
+              {ws.members.map(m=><label key={m.id} style={{display:"flex",alignItems:"center",gap:4,fontSize:12,cursor:"pointer",color:T.text}}>
+                <input type="checkbox" checked={parsed.assignees.includes(m.id)} onChange={e=>{if(e.target.checked)setParsed({...parsed,assignees:[...parsed.assignees,m.id]});else setParsed({...parsed,assignees:parsed.assignees.filter(a=>a!==m.id)})}} /><span>{m.name}</span>
+              </label>)}
+            </div>
+          </div>
+          <Btn onClick={addTask}>✓ Save Task</Btn>
+        </div>
+      )}
+    </div>
+  );
+
+  const Detail=()=>{
+    const task=data.tasks.find(t=>t.id===nav.taskId);
+    if(!task)return<p style={{padding:20,color:T.textMut}}>Not found</p>;
+    const st=gSt(task.status),pr=gPr(task.priority);const od=overdue(task.dueDate)&&!dIds.includes(task.status);
+    return(
+      <div style={{padding:"12px 16px"}}>
+        <button style={{border:"none",background:"transparent",fontSize:13,cursor:"pointer",color:T.accent,fontWeight:500,padding:0}} onClick={()=>setNav({...nav,page:"list",taskId:null})}>← Back</button>
+        <div style={{background:T.bgCard,borderRadius:10,padding:16,marginTop:8,border:`1px solid ${T.border}`,borderLeft:`3px solid ${pr?.color||"#6b7280"}`,animation:"fadeIn .2s"}}>
+          <div style={{display:"flex",gap:6,marginBottom:10,flexWrap:"wrap"}}>
+            <Tag color={pr?.color||"#6b7280"}>{pr?.name||""}</Tag>
+            <Tag color={st?.color||"#6b7280"}>{st?.name||""}</Tag>
+            {od&&<Tag color="#ef4444">Overdue</Tag>}
+          </div>
+          <Inp value={task.title} onChange={e=>uTask(task.id,{title:e.target.value})} style={{fontSize:16,fontWeight:600,border:"none",background:"transparent",padding:"4px 0",marginBottom:10}} />
+          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
+            <div style={{marginBottom:10}}><Lbl>Status</Lbl><Sel value={task.status} onChange={e=>uTask(task.id,{status:e.target.value})}>{ws.statuses.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</Sel></div>
+            <div style={{marginBottom:10}}><Lbl>Priority</Lbl><Sel value={task.priority} onChange={e=>uTask(task.id,{priority:e.target.value})}>{ws.priorities.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</Sel></div>
+            <div style={{marginBottom:10}}><Lbl>Start Date</Lbl><Inp type="date" value={task.startDate||""} onChange={e=>uTask(task.id,{startDate:e.target.value})} /></div>
+            <div style={{marginBottom:10}}><Lbl>Due Date</Lbl><Inp type="date" value={task.dueDate||""} onChange={e=>uTask(task.id,{dueDate:e.target.value})} /></div>
+          </div>
+          <div style={{marginBottom:10}}><Lbl>Assignees</Lbl>
+            <div style={{display:"flex",gap:10,flexWrap:"wrap"}}>
+              {ws.members.map(m=><label key={m.id} style={{display:"flex",alignItems:"center",gap:4,fontSize:12,cursor:"pointer",color:T.text}}>
+                <input type="checkbox" checked={task.assignees.includes(m.id)} onChange={e=>{const a=e.target.checked?[...task.assignees,m.id]:task.assignees.filter(x=>x!==m.id);uTask(task.id,{assignees:a})}} /><span>{m.name}</span>
+              </label>)}
+            </div>
+          </div>
+          <div style={{marginBottom:10}}><Lbl>Notes</Lbl>
+            <textarea style={{width:"100%",padding:"8px 10px",borderRadius:6,border:`1px solid ${T.border}`,fontSize:13,outline:"none",background:T.bgInput,color:T.text,resize:"vertical"}} rows={4} value={task.notes||""} onChange={e=>uTask(task.id,{notes:e.target.value})} placeholder="Add notes..." />
+          </div>
+          <div style={{display:"flex",gap:8,marginTop:12}}>
+            <Btn style={{flex:1,background:dIds.includes(task.status)?"#3b82f6":"#22c55e"}} onClick={()=>{const did=ws.statuses.find(x=>x.name.toLowerCase().includes("done"))?.id;uTask(task.id,{status:dIds.includes(task.status)?ws.statuses[0]?.id:did});flash(dIds.includes(task.status)?"Reopened":"Done!")}}>{dIds.includes(task.status)?"↩ Reopen":"✓ Mark Done"}</Btn>
+            <Btn variant="danger" style={{flex:0,padding:"10px 16px"}} onClick={()=>dTask(task.id)}>🗑</Btn>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const Settings=()=>(
+    <div style={{padding:"12px 16px"}}>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:14}}>
+        <h2 style={{margin:0,fontSize:16,fontWeight:600,color:T.text}}>Settings</h2>
+        <button style={{border:"none",background:T.bgInput,color:T.textSec,cursor:"pointer",padding:"6px 10px",borderRadius:6,fontSize:12,display:"flex",alignItems:"center",gap:4}} onClick={()=>setData(p=>({...p,theme:p.theme==="dark"?"light":"dark"}))}>{data.theme==="dark"?"☀ Light":"🌙 Dark"}</button>
+      </div>
+      <div style={{display:"flex",gap:1,marginBottom:14,background:T.bgInput,borderRadius:6,padding:2}}>
+        {[["members","👤 Team"],["statuses","● Status"],["priorities","▲ Priority"],["workspace","⚙ Config"]].map(([k,l])=>(
+          <button key={k} style={{padding:"6px 8px",borderRadius:5,border:"none",background:sTab===k?T.bgCard:"transparent",fontSize:10,cursor:"pointer",fontWeight:500,color:sTab===k?T.text:T.textSec,flex:1,textAlign:"center"}} onClick={()=>setSTab(k)}>{l}</button>
+        ))}
+      </div>
+      <div style={{background:T.bgCard,borderRadius:8,padding:14,border:`1px solid ${T.border}`}}>
+        {sTab==="members"&&<CrudList items={ws.members} T={T} Inp={Inp} Btn={Btn}
+          onAdd={n=>{uWs(w=>({...w,members:[...w.members,{id:uid(),name:n}]}));flash("Added")}}
+          onRemove={id=>{if(ws.members.find(m=>m.id===id)?.name==="Self")return flash("Can't remove Self");uWs(w=>({...w,members:w.members.filter(m=>m.id!==id)}))}}
+          onRename={(id,n)=>uWs(w=>({...w,members:w.members.map(m=>m.id===id?{...m,name:n}:m)}))} />}
+        {sTab==="statuses"&&<CrudColorList items={ws.statuses} T={T} Inp={Inp} Btn={Btn}
+          onAdd={(n,c)=>uWs(w=>({...w,statuses:[...w.statuses,{id:uid(),name:n,color:c}]}))}
+          onRemove={id=>{if(ws.statuses.length<=1)return flash("Need 1+");uWs(w=>({...w,statuses:w.statuses.filter(x=>x.id!==id)}))}}
+          onUpdate={(id,u)=>uWs(w=>({...w,statuses:w.statuses.map(x=>x.id===id?{...x,...u}:x)}))} />}
+        {sTab==="priorities"&&<CrudColorList items={ws.priorities} T={T} Inp={Inp} Btn={Btn}
+          onAdd={(n,c)=>uWs(w=>({...w,priorities:[...w.priorities,{id:uid(),name:n,color:c,order:w.priorities.length}]}))}
+          onRemove={id=>{if(ws.priorities.length<=1)return flash("Need 1+");uWs(w=>({...w,priorities:w.priorities.filter(x=>x.id!==id)}))}}
+          onUpdate={(id,u)=>uWs(w=>({...w,priorities:w.priorities.map(x=>x.id===id?{...x,...u}:x)}))} />}
+        {sTab==="workspace"&&<>
+          <div style={{marginBottom:10}}><Lbl>Name</Lbl><Inp value={ws.name} onChange={e=>uWs(w=>({...w,name:e.target.value}))} /></div>
+          <div style={{marginBottom:10}}><Lbl>Icon</Lbl>
+            <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>{["💼","🏠","🎯","📊","🚀","🔬","📚","🎨","⚡","🌍"].map(ic=><button key={ic} style={{width:34,height:34,borderRadius:6,border:ws.icon===ic?`2px solid ${T.accent}`:`1px solid ${T.border}`,background:T.bgInput,fontSize:16,cursor:"pointer"}} onClick={()=>uWs(w=>({...w,icon:ic}))}>{ic}</button>)}</div>
+          </div>
+          <div style={{marginBottom:10}}><Lbl>Color</Lbl>
+            <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>{WS_COLORS.map(c=><button key={c} style={{width:26,height:26,borderRadius:6,background:c,border:ws.color===c?"3px solid #fff":"2px solid transparent",cursor:"pointer"}} onClick={()=>uWs(w=>({...w,color:c}))} />)}</div>
+          </div>
+          <div style={{marginTop:18,paddingTop:14,borderTop:`1px solid ${T.border}`}}>
+            <Btn variant="danger" onClick={()=>{if(data.workspaces.length<=1)return flash("Need 1+");if(!confirm(`Delete "${ws.name}"?`))return;const nw=data.workspaces.filter(w=>w.id!==wsId);setData(p=>({...p,workspaces:nw,tasks:p.tasks.filter(t=>t.wsId!==wsId)}));setWsId(nw[0].id);setNav({page:"home"});flash("Deleted")}}>Delete Workspace</Btn>
+          </div>
+        </>}
+      </div>
+      <div style={{marginTop:14,padding:12,background:data.theme==="dark"?"rgba(123,104,238,0.08)":"#f0edff",borderRadius:8,border:`1px solid ${data.theme==="dark"?"rgba(123,104,238,0.2)":"#ddd6fe"}`}}>
+        <p style={{margin:0,fontSize:11,fontWeight:600,color:T.accent,marginBottom:5}}>Voice Tips</p>
+        <p style={{margin:"2px 0",fontSize:11,color:T.textSec,fontFamily:"monospace"}}>"Send MIS report to Palash by Friday, high"</p>
+        <p style={{margin:"2px 0",fontSize:11,color:T.textSec,fontFamily:"monospace"}}>"Remind me to call bank tomorrow, urgent"</p>
+        <p style={{margin:"2px 0",fontSize:11,color:T.textSec,fontFamily:"monospace"}}>"Assign GST filing to Sakshi by 20th May"</p>
+      </div>
+    </div>
+  );
+
+  // Modal
+  const Modal=()=>{
+    if(!modal)return null;
+    const MiniForm=({title,placeholder,initial="",onSave,onClose,onDelete})=>{
+      const[v,setV]=useState(initial);
+      return<>
+        <h3 style={{margin:"0 0 12px",fontSize:15,fontWeight:600,color:T.text}}>{title}</h3>
+        <Inp value={v} onChange={e=>setV(e.target.value)} placeholder={placeholder} autoFocus onKeyDown={e=>{if(e.key==="Enter"&&v.trim())onSave(v.trim())}} />
+        <div style={{display:"flex",gap:6,marginTop:12}}>
+          <Btn style={{flex:1}} onClick={()=>{if(v.trim())onSave(v.trim())}}>Save</Btn>
+          {onDelete&&<Btn variant="danger" style={{flex:0,padding:"10px 14px"}} onClick={onDelete}>🗑</Btn>}
+          <Btn variant="ghost" style={{flex:0,padding:"10px 14px",background:T.border,color:T.text}} onClick={onClose}>✕</Btn>
+        </div>
+      </>;
+    };
+    const close=()=>setModal(null);
+    return(
+      <div style={{position:"fixed",inset:0,background:T.bgOverlay,zIndex:200,display:"flex",alignItems:"center",justifyContent:"center",padding:20}} onClick={close}>
+        <div style={{background:T.bgCard,borderRadius:12,padding:18,width:"100%",maxWidth:340,border:`1px solid ${T.border}`,boxShadow:"0 20px 60px rgba(0,0,0,.3)",animation:"fadeIn .15s"}} onClick={e=>e.stopPropagation()}>
+          {(modal.type==="addSpace"||modal.type==="addList"||modal.type==="addGroup"||modal.type==="addWorkspace")&&(
+            <MiniForm title={modal.type==="addWorkspace"?"New Workspace":modal.type==="addSpace"?"New Space":modal.type==="addList"?"New List":"New Group"} placeholder="Name..." onSave={name=>{
+              if(modal.type==="addWorkspace"){const nw={id:uid(),name,color:WS_COLORS[data.workspaces.length%WS_COLORS.length],icon:"🎯",members:[{id:"m0",name:"Self"}],statuses:JSON.parse(JSON.stringify(DEF_STATUSES)),priorities:JSON.parse(JSON.stringify(DEF_PRIORITIES)),spaces:[{id:uid(),name:"General",lists:[{id:uid(),name:"Tasks",groups:[{id:uid(),name:"Default"}]}]}]};setData(p=>({...p,workspaces:[...p.workspaces,nw]}));setWsId(nw.id);setNav({page:"home"})}
+              else if(modal.type==="addSpace")uWs(w=>({...w,spaces:[...w.spaces,{id:uid(),name,lists:[{id:uid(),name:"Tasks",groups:[{id:uid(),name:"Default"}]}]}]}));
+              else if(modal.type==="addList")uWs(w=>({...w,spaces:w.spaces.map(x=>x.id===modal.spaceId?{...x,lists:[...x.lists,{id:uid(),name,groups:[{id:uid(),name:"Default"}]}]}:x)}));
+              else if(modal.type==="addGroup")uWs(w=>({...w,spaces:w.spaces.map(x=>x.id===modal.spaceId?{...x,lists:x.lists.map(l=>l.id===modal.listId?{...l,groups:[...l.groups,{id:uid(),name}]}:l)}:x)}));
+              close();flash("Created!");
+            }} onClose={close} />
+          )}
+          {modal.type==="editSpace"&&<MiniForm title="Edit Space" placeholder="Name..." initial={modal.space.name} onSave={name=>{uWs(w=>({...w,spaces:w.spaces.map(x=>x.id===modal.space.id?{...x,name}:x)}));close()}} onClose={close} onDelete={()=>{uWs(w=>({...w,spaces:w.spaces.filter(x=>x.id!==modal.space.id)}));setData(p=>({...p,tasks:p.tasks.filter(t=>t.spaceId!==modal.space.id)}));setNav({page:"home"});close();flash("Deleted")}} />}
+          {modal.type==="editGroup"&&<MiniForm title="Edit Group" placeholder="Name..." initial={modal.group.name} onSave={name=>{uWs(w=>({...w,spaces:w.spaces.map(x=>x.id===modal.spaceId?{...x,lists:x.lists.map(l=>l.id===modal.listId?{...l,groups:l.groups.map(g=>g.id===modal.group.id?{...g,name}:g)}:l)}:x)}));close()}} onClose={close} onDelete={()=>{uWs(w=>({...w,spaces:w.spaces.map(x=>x.id===modal.spaceId?{...x,lists:x.lists.map(l=>l.id===modal.listId?{...l,groups:l.groups.filter(g=>g.id!==modal.group.id)}:l)}:x)}));close();flash("Deleted")}} />}
+        </div>
+      </div>
+    );
+  };
+
+  return(
+    <div style={{fontFamily:"'Inter',system-ui,sans-serif",background:T.bg,height:"100vh",maxWidth:520,margin:"0 auto",position:"relative",color:T.text,fontSize:13,display:"flex",flexDirection:"column"}}>
+      {toast&&<div style={{position:"fixed",top:14,left:"50%",transform:"translateX(-50%)",background:T.accent,color:"#fff",padding:"8px 18px",borderRadius:8,fontSize:12,zIndex:999,fontWeight:500,animation:"fadeIn .15s"}}>{toast}</div>}
+      <Modal />
+      {/* Top */}
+      <div style={{padding:"12px 16px",display:"flex",alignItems:"center",justifyContent:"space-between",background:T.bgCard,borderBottom:`1px solid ${T.border}`,position:"relative",flexShrink:0}}>
+        <button style={{display:"flex",alignItems:"center",gap:8,cursor:"pointer",color:T.text,background:"none",border:"none",padding:0}} onClick={()=>setShowWsP(!showWsP)}>
+          <span style={{width:8,height:8,borderRadius:3,background:ws.color}}></span>
+          <span style={{fontSize:14,fontWeight:600}}>{ws.icon} {ws.name}</span>
+          <span style={{fontSize:10,color:T.textMut}}>▾</span>
+        </button>
+        <button style={{border:"none",background:T.bgInput,color:T.textSec,cursor:"pointer",padding:"5px 8px",borderRadius:5,fontSize:12}} onClick={()=>setData(p=>({...p,theme:p.theme==="dark"?"light":"dark"}))}>{data.theme==="dark"?"☀":"🌙"}</button>
+        {showWsP&&<div style={{position:"absolute",top:"calc(100% + 4px)",left:12,right:12,background:T.bgCard,borderRadius:10,boxShadow:"0 8px 30px rgba(0,0,0,.3)",zIndex:100,overflow:"hidden",border:`1px solid ${T.border}`,animation:"fadeIn .15s"}}>
+          {data.workspaces.map(w=><div key={w.id} style={{padding:"10px 14px",cursor:"pointer",display:"flex",alignItems:"center",gap:10,fontSize:13,borderBottom:`1px solid ${T.borderLight}`,color:T.text,background:w.id===wsId?T.bgHover:"transparent"}} onClick={()=>{setWsId(w.id);setShowWsP(false);setNav({page:"home"})}}><span style={{width:8,height:8,borderRadius:3,background:w.color}}></span><span>{w.icon} {w.name}</span></div>)}
+          <div style={{padding:"10px 14px",cursor:"pointer",borderBottom:"none",color:T.accent,fontWeight:600,fontSize:13}} onClick={()=>{setShowWsP(false);setModal({type:"addWorkspace"})}}>+ New Workspace</div>
+        </div>}
+      </div>
+      {/* Scroll content */}
+      <div style={{flex:1,overflowY:"auto",paddingBottom:64}}>
+        {nav.page==="home"&&<Home />}
+        {nav.page==="list"&&<ListView />}
+        {nav.page==="add"&&<AddTask />}
+        {nav.page==="detail"&&<Detail />}
+        {nav.page==="settings"&&<Settings />}
+      </div>
+      {/* Bottom */}
+      <div style={{position:"fixed",bottom:0,left:"50%",transform:"translateX(-50%)",width:"100%",maxWidth:520,display:"flex",justifyContent:"space-around",background:T.bgNav,borderTop:`1px solid ${T.border}`,padding:"6px 0 env(safe-area-inset-bottom, 8px)",zIndex:50}}>
+        {[["home","⌂","Home"],["add","+","Add"],["settings","⚙","Settings"]].map(([id,ic,lb])=>(
+          <button key={id} style={{border:"none",background:"transparent",cursor:"pointer",display:"flex",flexDirection:"column",alignItems:"center",color:nav.page===id?T.accent:T.textMut,padding:"3px 14px",fontWeight:500,fontSize:10}} onClick={()=>{
+            if(id==="add"){const sp=ws.spaces[0],li=sp?.lists[0];setTarget({spaceId:sp?.id||"",listId:li?.id||"",groupId:li?.groups[0]?.id||""});}
+            setNav({page:id,spaceId:nav.spaceId,listId:nav.listId});
+          }}>
+            <span style={{fontSize:id==="add"?24:18}}>{ic}</span>
+            <span>{lb}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// Sub-components
+function CrudList({items,T,Inp,Btn,onAdd,onRemove,onRename}){
+  const[v,setV]=useState(""),[ed,setEd]=useState(null),[ev,setEv]=useState("");
+  return<div>
+    <div style={{display:"flex",gap:6,marginBottom:12}}>
+      <Inp value={v} onChange={e=>setV(e.target.value)} placeholder="Member name..." style={{flex:1}} onKeyDown={e=>{if(e.key==="Enter"&&v.trim()){onAdd(v.trim());setV("")}}} />
+      <Btn style={{width:"auto",padding:"8px 14px"}} onClick={()=>{if(v.trim()){onAdd(v.trim());setV("")}}}>Add</Btn>
+    </div>
+    {items.map(it=>(
+      <div key={it.id} style={{display:"flex",alignItems:"center",gap:8,padding:"7px 0",borderBottom:`1px solid ${T.borderLight}`}}>
+        <span style={{width:24,height:24,borderRadius:5,background:"rgba(123,104,238,0.15)",color:T.accent,display:"flex",alignItems:"center",justifyContent:"center",fontSize:11,fontWeight:600,flexShrink:0}}>{it.name[0].toUpperCase()}</span>
+        {ed===it.id?<Inp value={ev} style={{flex:1}} autoFocus onChange={e=>setEv(e.target.value)} onBlur={()=>{if(ev.trim())onRename(it.id,ev.trim());setEd(null)}} onKeyDown={e=>{if(e.key==="Enter"){if(ev.trim())onRename(it.id,ev.trim());setEd(null)}}} />
+          :<span style={{flex:1,fontSize:13,fontWeight:500,cursor:"pointer",color:T.text}} onClick={()=>{setEd(it.id);setEv(it.name)}}>{it.name}</span>}
+        <button style={{border:"none",background:"transparent",color:T.textMut,cursor:"pointer",fontSize:12,padding:"2px 4px"}} onClick={()=>onRemove(it.id)}>✕</button>
+      </div>
+    ))}
+  </div>;
+}
+
+function CrudColorList({items,T,Inp,Btn,onAdd,onRemove,onUpdate}){
+  const[v,setV]=useState(""),[c,setC]=useState("#3b82f6");
+  const cols=["#ef4444","#f97316","#f59e0b","#22c55e","#14b8a6","#3b82f6","#6366f1","#8b5cf6","#ec4899","#6b7280","#94a3b8"];
+  return<div>
+    <div style={{display:"flex",gap:6,marginBottom:6}}>
+      <Inp value={v} onChange={e=>setV(e.target.value)} placeholder="Name..." style={{flex:1}} onKeyDown={e=>{if(e.key==="Enter"&&v.trim()){onAdd(v.trim(),c);setV("")}}} />
+      <Btn style={{width:"auto",padding:"8px 14px"}} onClick={()=>{if(v.trim()){onAdd(v.trim(),c);setV("")}}}>Add</Btn>
+    </div>
+    <div style={{display:"flex",gap:4,marginBottom:12,flexWrap:"wrap"}}>
+      {cols.map(cl=><button key={cl} style={{width:20,height:20,borderRadius:4,background:cl,border:c===cl?`2px solid ${T.text}`:"2px solid transparent",cursor:"pointer"}} onClick={()=>setC(cl)} />)}
+    </div>
+    {items.map(it=>(
+      <div key={it.id} style={{display:"flex",alignItems:"center",gap:8,padding:"7px 0",borderBottom:`1px solid ${T.borderLight}`}}>
+        <span style={{width:10,height:10,borderRadius:3,background:it.color,flexShrink:0}}></span>
+        <Inp value={it.name} onChange={e=>onUpdate(it.id,{name:e.target.value})} style={{flex:1,border:"none",background:"transparent",padding:"2px 0"}} />
+        <div style={{display:"flex",gap:3}}>{cols.slice(0,6).map(cl=><button key={cl} style={{width:14,height:14,borderRadius:3,background:cl,border:it.color===cl?`2px solid ${T.text}`:"1px solid transparent",cursor:"pointer",flexShrink:0}} onClick={()=>onUpdate(it.id,{color:cl})} />)}</div>
+        <button style={{border:"none",background:"transparent",color:T.textMut,cursor:"pointer",fontSize:12,padding:"2px 4px"}} onClick={()=>onRemove(it.id)}>✕</button>
+      </div>
+    ))}
+  </div>;
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<TaskFlow />);
+</script>
+</body>
+</html>
